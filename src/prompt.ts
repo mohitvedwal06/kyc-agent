@@ -11,17 +11,21 @@
  */
 const INSTRUCTIONS = `return ONLY a JSON object with exactly these three keys:
 
-  - name:        the person's full name as printed, or null if absent
-  - dateOfBirth: the person's date of birth, or null if absent
+  - name:        the ID holder's full name as printed (not the father's,
+                 mother's or husband's name), or null if absent
+  - dateOfBirth: the holder's date of birth as YYYY-MM-DD, or null if absent
   - idNumber:    the primary government ID / document number, or null if absent
 
 Rules:
   - If a field is not present in the document, use null. Never guess, infer,
     or invent a value.
-  - Read through OCR noise and odd spacing: recover the intended value (e.g.
-    "S I N G H" means "SINGH"; "D 0 B ... 09/ 1 2 /1990" means a date of birth
-    of "09/12/1990"). Return the cleaned value, not the garbled characters.
-  - Keep the document's own date format; do not convert between formats.
+  - Clean up odd spacing and obvious OCR noise (e.g. "S I N G H" means
+    "SINGH"; "D 0 B ... 09/ 1 2 /1990" means a date of birth of "1990-12-09").
+  - If blur, glare, cropping or damage makes any character of the ID number or
+    date of birth unreadable, return null for that field.
+  - Read numeric dates as day first: 09/12/1990 is 1990-12-09. Dates already
+    written year first, such as 1988-07-23, stay as they are.
+  - If only part of the date of birth is given, such as the year, return null.
   - If several identifiers are present, choose the primary identity/document
     number for the document type (e.g. passport no., licence no., PAN, voter
     EPIC no.), not secondary numbers like account, mobile, or reference codes.

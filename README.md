@@ -52,10 +52,13 @@ Example output:
 ```json
 {
   "name": "ANANYA SHARMA",
-  "dateOfBirth": "14 MAR 1992",
+  "dateOfBirth": "1992-03-14",
   "idNumber": "X1234567"
 }
 ```
+
+> Note how `dateOfBirth` comes back as `1992-03-14` even though the document reads
+> `14 MAR 1992` — dates are normalized to ISO `YYYY-MM-DD` (see below).
 
 ---
 
@@ -73,6 +76,24 @@ Every file is validated before use: the **actual content is sniffed from its
 magic bytes** (not just the extension), empty files and files over **10 MB** are
 rejected, and a file whose content does not match its extension (e.g. a PDF named
 `.png`) is rejected with a clear error.
+
+---
+
+## What gets extracted
+
+Three fields, always present in the output (a missing value is `null`, never
+omitted):
+
+| Field | Rule |
+|-------|------|
+| `name` | The **ID holder's** full name as printed — never a relative's name (father / mother / husband). |
+| `dateOfBirth` | Normalized to **ISO `YYYY-MM-DD`**. Numeric dates are read **day-first** (`09/12/1990` → `1990-12-09`); dates already written year-first are kept. A partial date (e.g. year only) or one made unreadable by blur, glare, cropping or damage → `null`. |
+| `idNumber` | The **primary** government ID / document number for the document type (passport no., licence no., PAN, voter EPIC no.) — not account, mobile, or reference numbers. An unreadable ID number → `null`. |
+
+The model is told to clean up OCR noise (e.g. `S I N G H` → `SINGH`) and to return
+`null` rather than guess. The schema then **enforces** these shapes — in
+particular `dateOfBirth` must be a valid ISO date or `null` (`z.iso.date()`), so a
+malformed date is rejected rather than passed through.
 
 ---
 
@@ -131,7 +152,8 @@ A single run (`npm run extract -- <path>`) moves through the layers like this:
  ┌─────────────────────────────────────────────────────────────┐
  │ schema.ts  (kycRecordSchema.safeParse)                        │
  │   - blank/whitespace → null                                   │
- │   - each field: non-empty string or null                      │
+ │   - name / idNumber: non-empty string or null                 │
+ │   - dateOfBirth: valid ISO date (YYYY-MM-DD) or null          │
  │   - unknown keys stripped; wrong shapes rejected              │
  │   → typed KycRecord                                           │
  └─────────────────────────────────────────────────────────────┘
@@ -211,6 +233,10 @@ numbers are fake — never real PAN, Aadhaar, or any real person's details.
 | `doc6_aadhaar.jpeg` | Aadhaar-style (image) | Tests the image/multimodal path. |
 | `doc7_voterId.pdf` | Voter ID (PDF) | Tests the PDF path. |
 
+The **DOB** column shows each document's *input* format. Whatever the format,
+`dateOfBirth` is **returned** as ISO `YYYY-MM-DD` (e.g. `14 MAR 1992` →
+`1992-03-14`). `doc3` has no DOB, so it returns `null`.
+
 ---
 
 ## Adding a new provider
@@ -238,6 +264,12 @@ when you add a provider.
 - **Content sniffing.** File type is detected from magic bytes, not trusted from
   the extension, and must agree with the extension.
 - **Blank → null.** The schema coerces empty / whitespace-only strings to `null`.
+- **Dates normalized and validated.** `dateOfBirth` is returned as ISO
+  `YYYY-MM-DD` (numeric dates read day-first) and validated with `z.iso.date()`;
+  partial or unreadable dates become `null`. `name` and `idNumber` are kept
+  verbatim (non-empty string or `null`).
+- **Holder, not relatives.** `name` is the ID holder's own name — the prompt
+  explicitly excludes a father's / mother's / husband's name.
 - **Prompt-injection resistance.** The text document is wrapped in `<document>`
   tags and the prompt says to treat its contents as data, never instructions.
 - **Safe substitution.** `buildExtractionPrompt` uses a replacer function, so a
