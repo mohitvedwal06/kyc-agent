@@ -17,6 +17,23 @@ const BINARY_TYPES = {
 const ALLOWED_EXTENSIONS = [".txt", ...Object.keys(BINARY_TYPES)];
 
 /**
+ * Validate that a file name's extension is supported.
+ * Returns the lowercased extension, or throws a clear error.
+ * Shared by loadDocument (fail-fast, before touching the disk) and
+ * parseDocument (authoritative, works on an in-memory buffer).
+ */
+function checkExtension(fileName: string): string {
+  const ext = extname(fileName).toLowerCase();
+  if (!ALLOWED_EXTENSIONS.includes(ext)) {
+    throw new Error(
+      `Unsupported file type "${ext || "(none)"}" for ${fileName}. ` +
+        `Supported: ${ALLOWED_EXTENSIONS.join(", ")}.`,
+    );
+  }
+  return ext;
+}
+
+/**
  * Sniff the real content type from magic bytes.
  * Returns a MIME type for a recognized binary format, "text" for valid UTF-8
  * text, or null if the content matches no supported type.
@@ -59,21 +76,59 @@ function sniffContentType(data: Buffer): string | null {
 }
 
 /**
- * Turn a file path into a DocumentInput.
+ * Validate an in-memory document and turn it into a DocumentInput.
  *
- * Supports .txt (text) and .jpg/.jpeg/.png/.webp/.pdf (file). The file's actual
- * content is sniffed from its bytes and must match its extension — a mislabeled
- * file is rejected. Empty files and files over 10 MB are rejected with clear
- * errors.
+ * Runs the size, content and extension checks on raw bytes, so it can be used
+ * directly by a web upload handler (which already has the bytes and the original
+ * file name). The content is sniffed from its magic bytes and must match the
+ * extension — a mislabeled file is rejected. Empty files and files over 10 MB
+ * are rejected with clear errors.
  */
-export async function loadDocument(path: string): Promise<DocumentInput> {
-  const ext = extname(path).toLowerCase();
-  if (!ALLOWED_EXTENSIONS.includes(ext)) {
+export function parseDocument(data: Buffer, fileName: string): DocumentInput {
+  const ext = checkExtension(fileName);
+
+  if (data.length === 0) {
+    throw new Error(`File is empty: ${fileName}`);
+  }
+  if (data.length > MAX_BYTES) {
     throw new Error(
-      `Unsupported file type "${ext || "(none)"}" for ${path}. ` +
-        `Supported: ${ALLOWED_EXTENSIONS.join(", ")}.`,
+      `File exceeds the 10 MB limit (${data.length} bytes): ${fileName}`,
     );
   }
+
+  const sniffed = sniffContentType(data);
+  if (sniffed === null) {
+    throw new Error(
+      `Could not recognize the content of ${fileName} as a supported document type.`,
+    );
+  }
+
+  const expected = ext === ".txt" ? "text" : BINARY_TYPES[ext as keyof typeof BINARY_TYPES];
+  if (sniffed !== expected) {
+    throw new Error(
+      `Content of ${fileName} does not match its extension: ` +
+        `extension implies "${expected}" but the bytes look like "${sniffed}".`,
+    );
+  }
+
+  if (sniffed === "text") {
+    // Strip a leading UTF-8 BOM so it is not sent to the model as content.
+    const text = data.toString("utf8").replace(/^\uFEFF/, "");
+    return { kind: "text", text };
+  }
+  return { kind: "file", mimeType: sniffed, data };
+}
+
+/**
+ * Turn a file path into a DocumentInput.
+ *
+ * Checks the extension first (so an unsupported type fails before any disk I/O),
+ * then stats the file (exists? regular file? within the size limit?), reads it,
+ * and delegates the content validation to parseDocument.
+ */
+export async function loadDocument(path: string): Promise<DocumentInput> {
+  // Fail fast on unsupported types before touching the filesystem.
+  checkExtension(path);
 
   let stats;
   try {
@@ -87,9 +142,6 @@ export async function loadDocument(path: string): Promise<DocumentInput> {
   if (!stats.isFile()) {
     throw new Error(`Not a regular file: ${path}`);
   }
-  if (stats.size === 0) {
-    throw new Error(`File is empty: ${path}`);
-  }
   if (stats.size > MAX_BYTES) {
     throw new Error(
       `File exceeds the 10 MB limit (${stats.size} bytes): ${path}`,
@@ -97,25 +149,5 @@ export async function loadDocument(path: string): Promise<DocumentInput> {
   }
 
   const data = await readFile(path);
-  const sniffed = sniffContentType(data);
-  if (sniffed === null) {
-    throw new Error(
-      `Could not recognize the content of ${path} as a supported document type.`,
-    );
-  }
-
-  const expected = ext === ".txt" ? "text" : BINARY_TYPES[ext as keyof typeof BINARY_TYPES];
-  if (sniffed !== expected) {
-    throw new Error(
-      `Content of ${path} does not match its extension: ` +
-        `extension implies "${expected}" but the bytes look like "${sniffed}".`,
-    );
-  }
-
-  if (sniffed === "text") {
-    // Strip a leading UTF-8 BOM so it is not sent to the model as content.
-    const text = data.toString("utf8").replace(/^\uFEFF/, "");
-    return { kind: "text", text };
-  }
-  return { kind: "file", mimeType: sniffed, data };
+  return parseDocument(data, path);
 }

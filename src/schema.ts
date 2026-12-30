@@ -24,7 +24,7 @@ const nullableField = z.preprocess(
 export const kycRecordSchema = z.object({
   /** Full name as printed on the document, or null if absent. */
   name: nullableField,
-  /** Date of birth as a raw string (formats vary across documents), or null. */
+  /** Date of birth as YYYY-MM-DD, or null. */
   dateOfBirth: z.preprocess(
     (value) => (typeof value === "string" && value.trim() === "" ? null : value),
     z.iso.date().nullable(),
