@@ -1,0 +1,14 @@
+STATE TRANSPORT AUTHORITY (SAMPLE)
+DRIVING LICENCE
+
+Licence No.: DL-09-2015-0456789
+
+Name: RAHUL MEHTA
+Date of Birth: 1988-07-23
+Blood Group: B+
+
+Address: 42 Placeholder Road, Demo Nagar, Sampletown 000001
+
+Valid From: 2015-05-10
+Valid Till: 2035-05-09
+Class of Vehicle: LMV

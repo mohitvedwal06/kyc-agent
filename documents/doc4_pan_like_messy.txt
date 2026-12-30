@@ -1,0 +1,12 @@
+INC0ME  TAX   DEPT  (SAMPLE)
+~~~ permanent  acc0unt  number  card ~~~
+
+   Naaame :   VIKRAM   S  I  N  G  H
+  f@ther's name ::  M O H A N   SINGH
+
+PAN   :  ABCDE1234F      <-- fake / sample only
+
+D 0 B  ...  09/ 1 2 /1990    (dd mm yyyy ?)
+
+sign;;;----   [smudge]   ----
+scan quality: L0W   *** reprint ***

@@ -1,0 +1,22 @@
+{
+  "name": "kyc-agent",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Learning project: a KYC onboarding agent in TypeScript.",
+  "scripts": {
+    "extract": "tsx src/extract.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "@google/genai": "^3.12.0",
+    "dotenv": "^18.0.10",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "tsx": "^4.23.18",
+    "typescript": "^7.1.2"
+  }
+}

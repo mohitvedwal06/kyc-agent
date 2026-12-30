@@ -1,0 +1,15 @@
+SAMPLE BANK LTD
+CUSTOMER KYC ONBOARDING FORM
+
+Customer Name: MEERA IYER
+Date of Birth: 30 September 1995
+
+ID Type: Aadhaar (sample)
+ID Number: 0000 1111 2222        (fake / placeholder only)
+
+Mobile: +00 00000 00000
+Email: meera.iyer@example.com
+
+Account Type: Savings
+Branch: Demo Branch, Sampletown
+Date: 2024-02-18

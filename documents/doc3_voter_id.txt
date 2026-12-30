@@ -1,0 +1,14 @@
+ELECTION COMMISSION (SAMPLE)
+ELECTOR PHOTO IDENTITY CARD
+
+EPIC No.: SMP0099887
+
+Elector's Name: PRIYA NAIR
+Father's / Husband's Name: RAJESH NAIR
+Sex: Female
+
+Address: 7 Mock Street, Example Ward, Sampletown
+
+Date of Issue: 2019-11-01
+
+(Note: date of birth not printed on this card)

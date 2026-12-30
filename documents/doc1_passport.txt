@@ -1,0 +1,18 @@
+REPUBLIC OF EXAMPLIA
+MACHINE READABLE PASSPORT
+
+Type: P
+Country Code: EXP
+Passport No.: X1234567
+
+Surname: SHARMA
+Given Names: ANANYA
+
+Nationality: EXAMPLIAN
+Date of Birth: 14 MAR 1992
+Place of Birth: NEW SAMPLE CITY
+Sex: F
+
+Date of Issue: 02 JAN 2020
+Date of Expiry: 01 JAN 2030
+Authority: PASSPORT OFFICE (SAMPLE)
