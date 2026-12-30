@@ -28,29 +28,27 @@ export class GeminiClient implements LLMClient {
   }
 
   async extract(input: DocumentInput): Promise<unknown> {
-    let prompt = "";
     const ai = new GoogleGenAI({ apiKey: this.apiKey });
-    let response = null;
 
-    if (input.kind === "file") {
-      prompt = buildExtractionPromptForFile();
-      response = await ai.models.generateContent({
-        model: this.model,
-        contents: [
-          { inlineData: { mimeType: input.mimeType, data: input.data.toString("base64") }},
-          { text: prompt }
-        ],
-        config: { responseMimeType: "application/json" },
-      });
-    } else {
-      prompt = buildExtractionPrompt(input.text);
-      response = await ai.models.generateContent({
-        model: this.model,
-        contents: prompt,
-        config: { responseMimeType: "application/json" },
-      });
-    }
-    
+    const prompt = input.kind === "file" 
+      ? buildExtractionPromptForFile() 
+      : buildExtractionPrompt(input.text);
+
+    const contents = input.kind === "file"
+        ? [
+            { inlineData: { mimeType: input.mimeType, data: input.data.toString("base64") }},
+            { text: prompt }
+          ]
+        : prompt;
+
+    const response = await ai.models.generateContent({
+      model: this.model,
+      contents,
+      config: { responseMimeType: "application/json" }
+    });
+
+    console.error("Tokens:", response.usageMetadata?.totalTokenCount);
+
     const text = response.text;
     if (!text) {
       throw new Error("Gemini returned an empty response.");
