@@ -1,6 +1,19 @@
 import { z } from "zod";
 
 /**
+ * A field that is either a non-empty string or null.
+ *
+ * Blank or whitespace-only strings are treated as "missing" and coerced to
+ * null before validation, so a model that returns "" for an absent field is
+ * normalized rather than rejected. Non-blank values are kept exactly as-is
+ * (not trimmed), preserving the document's original formatting.
+ */
+const nullableField = z.preprocess(
+  (value) => (typeof value === "string" && value.trim() === "" ? null : value),
+  z.string().min(1).nullable(),
+);
+
+/**
  * The fields we extract from a KYC document.
  *
  * Every field is `string | null`: when a document does not contain a value
@@ -10,11 +23,11 @@ import { z } from "zod";
  */
 export const kycRecordSchema = z.object({
   /** Full name as printed on the document, or null if absent. */
-  name: z.string().min(1).nullable(),
+  name: nullableField,
   /** Date of birth as a raw string (formats vary across documents), or null. */
-  dateOfBirth: z.string().min(1).nullable(),
+  dateOfBirth: nullableField,
   /** ID / document number, or null if absent. */
-  idNumber: z.string().min(1).nullable(),
+  idNumber: nullableField,
 });
 
 export type KycRecord = z.infer<typeof kycRecordSchema>;

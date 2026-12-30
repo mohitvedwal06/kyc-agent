@@ -1,4 +1,6 @@
 import type { LLMClient } from "./llm.js";
+import { GoogleGenAI } from "@google/genai";
+import { buildExtractionPrompt } from "./prompt.js";
 
 /**
  * Gemini-backed implementation of LLMClient.
@@ -26,16 +28,25 @@ export class GeminiClient implements LLMClient {
   }
 
   async extract(documentText: string): Promise<unknown> {
-    // TODO (yours to write): the Gemini call.
-    //   1. import { GoogleGenAI } from "@google/genai"; (provider files may
-    //      import the SDK — see CLAUDE.md).
-    //   2. Build the client from this.apiKey and call this.model with the
-    //      shared prompt: buildExtractionPrompt(documentText) from ./prompt.js.
-    //   3. Return the model's raw JSON output (parsed). Validation happens in
-    //      extract.ts via the shared Zod schema — return unknown here.
-    void documentText;
-    void this.apiKey;
-    void this.model;
-    throw new Error("GeminiClient.extract is not implemented yet");
+
+    const prompt = buildExtractionPrompt(documentText);
+    const ai = new GoogleGenAI({ apiKey: this.apiKey });
+
+    const response = await ai.models.generateContent({
+      model: this.model,
+      contents: prompt,
+      config: { responseMimeType: "application/json" },
+    });
+
+    const text = response.text;    
+    if (!text) {
+      throw new Error("Gemini returned an empty response.")
+    }
+
+    try {
+      return JSON.parse(text);
+    } catch {
+      throw new Error(`Gemini did not return valid JSON. Received: ${text}`);
+    }
   }
 }
