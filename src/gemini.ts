@@ -1,6 +1,6 @@
-import type { LLMClient } from "./llm.js";
+import type { DocumentInput, LLMClient } from "./llm.js";
 import { GoogleGenAI } from "@google/genai";
-import { buildExtractionPrompt } from "./prompt.js";
+import { buildExtractionPrompt, buildExtractionPromptForFile } from "./prompt.js";
 
 /**
  * Gemini-backed implementation of LLMClient.
@@ -27,20 +27,33 @@ export class GeminiClient implements LLMClient {
     this.model = model;
   }
 
-  async extract(documentText: string): Promise<unknown> {
-
-    const prompt = buildExtractionPrompt(documentText);
+  async extract(input: DocumentInput): Promise<unknown> {
+    let prompt = "";
     const ai = new GoogleGenAI({ apiKey: this.apiKey });
+    let response = null;
 
-    const response = await ai.models.generateContent({
-      model: this.model,
-      contents: prompt,
-      config: { responseMimeType: "application/json" },
-    });
-
-    const text = response.text;    
+    if (input.kind === "file") {
+      prompt = buildExtractionPromptForFile();
+      response = await ai.models.generateContent({
+        model: this.model,
+        contents: [
+          { inlineData: { mimeType: input.mimeType, data: input.data.toString("base64") }},
+          { text: prompt }
+        ],
+        config: { responseMimeType: "application/json" },
+      });
+    } else {
+      prompt = buildExtractionPrompt(input.text);
+      response = await ai.models.generateContent({
+        model: this.model,
+        contents: prompt,
+        config: { responseMimeType: "application/json" },
+      });
+    }
+    
+    const text = response.text;
     if (!text) {
-      throw new Error("Gemini returned an empty response.")
+      throw new Error("Gemini returned an empty response.");
     }
 
     try {

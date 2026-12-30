@@ -1,6 +1,6 @@
 import "dotenv/config";
-import { readFile } from "node:fs/promises";
 import { createClient } from "./createClient.js";
+import { loadDocument } from "./loadDocument.js";
 import { kycRecordSchema } from "./schema.js";
 
 const USAGE = "Usage: npm run extract -- <path-to-document>\n" +
@@ -14,10 +14,10 @@ async function main(): Promise<void> {
     return;
   }
 
-  const documentText = await readFile(path, "utf8");
+  const input = await loadDocument(path);
 
   const client = createClient();
-  const raw = await client.extract(documentText);
+  const raw = await client.extract(input);
 
   const result = kycRecordSchema.safeParse(raw);
   if (!result.success) {

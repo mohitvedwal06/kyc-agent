@@ -2,9 +2,10 @@
 
 A learning project: a **KYC (Know Your Customer) onboarding agent** in TypeScript.
 
-It reads an identity document (plain text, as you'd get after OCR), sends it to a
-Large Language Model, and extracts three structured fields — **name**, **date of
-birth**, and **ID number** — validated against a strict schema.
+It reads an identity document — plain text, an **image** (JPEG/PNG/WebP), or a
+**PDF** — sends it to a Large Language Model, and extracts three structured
+fields — **name**, **date of birth**, and **ID number** — validated against a
+strict schema.
 
 The LLM provider is **swappable**. Today the only provider is Google **Gemini**,
 but the code is structured so another provider (OpenAI, Anthropic, a local model)
@@ -22,8 +23,6 @@ npm install
 
 ### 2. Configure your environment
 
-Copy the example env file and fill in your values:
-
 ```bash
 cp .env.example .env
 ```
@@ -40,10 +39,12 @@ GEMINI_API_KEY=your-api-key-here
 
 ### 3. Run an extraction
 
-Pass the path to a document as the argument:
+Pass the path to a document as the argument. Text, image, and PDF all work:
 
 ```bash
-npm run extract -- documents/doc1_passport.txt
+npm run extract -- documents/doc1_passport.txt     # text
+npm run extract -- documents/doc6_aadhaar.jpeg      # image
+npm run extract -- documents/doc7_voterId.pdf       # PDF
 ```
 
 Example output:
@@ -58,31 +59,106 @@ Example output:
 
 ---
 
-## How it works
+## Supported input types
 
-The pipeline is a straight line:
+| Extension | Handled as | Sent to the model as |
+|-----------|-----------|----------------------|
+| `.txt` | text | inlined into the prompt |
+| `.jpg` / `.jpeg` | image | attached bytes (base64) |
+| `.png` | image | attached bytes (base64) |
+| `.webp` | image | attached bytes (base64) |
+| `.pdf` | file | attached bytes (base64) |
+
+Every file is validated before use: the **actual content is sniffed from its
+magic bytes** (not just the extension), empty files and files over **10 MB** are
+rejected, and a file whose content does not match its extension (e.g. a PDF named
+`.png`) is rejected with a clear error.
+
+---
+
+## The complete flow
+
+A single run (`npm run extract -- <path>`) moves through the layers like this:
 
 ```
-document file
-    │  read from disk (extract.ts)
-    ▼
-raw document text
-    │  createClient() picks a provider from LLM_PROVIDER
-    ▼
-LLMClient.extract(text)                 (gemini.ts)
-    │  buildExtractionPrompt(text)       (prompt.ts)  → instructions + document
-    │  call the model (JSON mode)
-    │  JSON.parse the response
-    ▼
-unknown (untrusted model output)
-    │  kycRecordSchema.safeParse(...)    (schema.ts)
-    ▼
-KycRecord  { name, dateOfBirth, idNumber }   → printed as JSON
+ CLI argument (file path)
+        │
+        ▼
+ ┌─────────────────────────────────────────────────────────────┐
+ │ extract.ts  (entry point)                                     │
+ │   1. load .env (dotenv)                                       │
+ │   2. read the path from process.argv                          │
+ │   3. loadDocument(path)  ──────────────┐                      │
+ │   4. createClient()                    │                      │
+ │   5. client.extract(input)             │                      │
+ │   6. kycRecordSchema.safeParse(raw)    │                      │
+ │   7. print JSON  /  print field errors │                      │
+ └────────────────────────────────────────┼─────────────────────┘
+                                           │
+        ┌──────────────────────────────────┘
+        ▼
+ ┌─────────────────────────────────────────────────────────────┐
+ │ loadDocument.ts                                               │
+ │   - check extension is allowed                                │
+ │   - stat: exists? regular file? not empty? ≤ 10 MB?           │
+ │   - read bytes, sniff real type from magic bytes              │
+ │   - content must match the extension                          │
+ │   - return DocumentInput:                                     │
+ │       { kind: "text", text }   OR                             │
+ │       { kind: "file", mimeType, data }                        │
+ └─────────────────────────────────────────────────────────────┘
+        │
+        ▼
+ ┌─────────────────────────────────────────────────────────────┐
+ │ createClient.ts                                               │
+ │   - read LLM_PROVIDER                                          │
+ │   - "gemini" → new GeminiClient()  (else: throw)              │
+ │   - returns an LLMClient (interface, not the concrete class)  │
+ └─────────────────────────────────────────────────────────────┘
+        │
+        ▼
+ ┌─────────────────────────────────────────────────────────────┐
+ │ gemini.ts  (GeminiClient.extract)                             │
+ │   text → buildExtractionPrompt(text)      (prompt.ts)         │
+ │   file → buildExtractionPromptForFile()   (prompt.ts)         │
+ │          + attach bytes (base64) with mimeType                │
+ │   → call Gemini in JSON mode                                  │
+ │   → guard empty response                                      │
+ │   → JSON.parse → return unknown                               │
+ └─────────────────────────────────────────────────────────────┘
+        │
+        ▼
+ ┌─────────────────────────────────────────────────────────────┐
+ │ schema.ts  (kycRecordSchema.safeParse)                        │
+ │   - blank/whitespace → null                                   │
+ │   - each field: non-empty string or null                      │
+ │   - unknown keys stripped; wrong shapes rejected              │
+ │   → typed KycRecord                                           │
+ └─────────────────────────────────────────────────────────────┘
+        │
+        ▼
+ printed JSON   (or per-field validation errors, exit code 1)
 ```
 
-Key idea: the model output is treated as **untrusted** (`unknown`) until the Zod
-schema validates it. Only after `safeParse` succeeds does it become a typed
-`KycRecord`.
+**The core idea:** the model's output is treated as **untrusted** (`unknown`)
+until `kycRecordSchema.safeParse` validates it. Only then does it become a typed
+`KycRecord`. Input is also validated twice — once by `loadDocument` (the file)
+and once by the schema (the model output).
+
+### Step by step
+
+1. **`extract.ts`** loads `.env`, reads the file path from the command line
+   (prints usage and exits non-zero if missing).
+2. **`loadDocument(path)`** turns the path into a `DocumentInput`, rejecting
+   unsupported, missing, empty, oversized, or mislabeled files with clear errors.
+3. **`createClient()`** picks the provider from `LLM_PROVIDER` and returns an
+   `LLMClient` — the caller only sees the interface.
+4. **`client.extract(input)`** builds the right prompt (inline for text, attached
+   bytes for images/PDF), calls Gemini in JSON mode, parses the reply, and returns
+   it as `unknown`.
+5. **`kycRecordSchema.safeParse(raw)`** validates. On success the typed record is
+   printed as JSON; on failure each bad field is printed and the process exits
+   non-zero.
 
 ---
 
@@ -91,11 +167,12 @@ schema validates it. Only after `safeParse` succeeds does it become a typed
 ```
 kyc-agent/
 ├─ src/
-│  ├─ extract.ts        Entry point / CLI: read file → extract → validate → print
+│  ├─ extract.ts        Entry point / CLI: load → extract → validate → print
+│  ├─ loadDocument.ts   Path → DocumentInput, with content sniffing & validation
 │  ├─ createClient.ts   Factory: returns an LLMClient based on LLM_PROVIDER
-│  ├─ llm.ts            The LLMClient interface (the provider contract)
-│  ├─ gemini.ts         Gemini implementation of LLMClient
-│  ├─ prompt.ts         The shared, provider-agnostic extraction prompt
+│  ├─ llm.ts            LLMClient interface + DocumentInput type (the contracts)
+│  ├─ gemini.ts         Gemini implementation of LLMClient (text + file)
+│  ├─ prompt.ts         The shared, provider-agnostic extraction prompts
 │  └─ schema.ts         The shared Zod schema + KycRecord type
 ├─ documents/           Fake sample ID documents (test inputs)
 ├─ .env.example         Template for environment config (tracked)
@@ -109,61 +186,80 @@ kyc-agent/
 
 | File | Responsibility |
 |------|----------------|
-| `llm.ts` | Defines `LLMClient` — the single method `extract(documentText): Promise<unknown>` every provider must implement. |
+| `llm.ts` | Defines `DocumentInput` (text or file bytes) and `LLMClient` — the single method `extract(input): Promise<unknown>` every provider implements. |
+| `loadDocument.ts` | Turns a file path into a validated `DocumentInput`. Sniffs real content type, enforces size/empties, rejects mislabeled files. |
 | `createClient.ts` | Reads `LLM_PROVIDER` and returns the matching `LLMClient`. Throws a clear error for unsupported providers. |
-| `gemini.ts` | `GeminiClient implements LLMClient`. Validates config in the constructor, calls Gemini, parses JSON. The only file that imports an LLM SDK. |
-| `prompt.ts` | Builds the extraction prompt (instructions + document). Shared by all providers. |
+| `gemini.ts` | `GeminiClient implements LLMClient`. Validates config in the constructor; handles both text and file (multimodal) inputs. The only file that imports an LLM SDK. |
+| `prompt.ts` | Builds the extraction prompt — a text variant (document inlined) and a file variant (document attached). Shared by all providers. |
 | `schema.ts` | `kycRecordSchema` (Zod) and the inferred `KycRecord` type. Shared by all providers. |
-| `extract.ts` | CLI glue: reads the document, calls the client, validates, prints or errors. Imports no provider directly. |
+| `extract.ts` | CLI glue: loads the document, calls the client, validates, prints or errors. Imports no provider directly. |
 
 ---
 
 ## The sample documents
 
-All documents under `documents/` are **invented**. ID numbers are obviously fake
-(e.g. `ABCDE1234F`, `0000 1111 2222`) — never real PAN, Aadhaar, or any real
-person's details.
+All documents under `documents/` are **invented** and for testing only. ID
+numbers are fake — never real PAN, Aadhaar, or any real person's details.
 
 | File | Type | Why it exists |
 |------|------|---------------|
-| `doc1_passport.txt` | Passport | Clean. DOB as `14 MAR 1992`. |
-| `doc2_driving_license.txt` | Driving licence | Clean. DOB as `1988-07-23` (different format). |
-| `doc3_voter_id.txt` | Voter ID | **No date of birth** → extractor returns `dateOfBirth: null`. |
-| `doc4_pan_like_messy.txt` | PAN-style card | **Messy / OCR-noise text** → tests value recovery. |
-| `doc5_bank_kyc.txt` | Bank KYC form | Clean. DOB as `30 September 1995` (third format). |
+| `doc1_passport.txt` | Passport (text) | Clean. DOB `14 MAR 1992`. |
+| `doc2_driving_license.txt` | Driving licence (text) | Clean. DOB `1988-07-23`. |
+| `doc3_voter_id.txt` | Voter ID (text) | **No date of birth** → `dateOfBirth: null`. |
+| `doc4_pan_like_messy.txt` | PAN-style (text) | **Messy / OCR-noise** → tests value recovery. |
+| `doc5_bank_kyc.txt` | Bank KYC form (text) | Clean. DOB `30 September 1995`. |
+| `doc6_aadhaar.jpeg` | Aadhaar-style (image) | Tests the image/multimodal path. |
+| `doc7_voterId.pdf` | Voter ID (PDF) | Tests the PDF path. |
 
 ---
 
 ## Adding a new provider
 
-The architecture is designed for this. To add, say, an OpenAI provider:
-
-1. Create `src/openai.ts` with `class OpenAIClient implements LLMClient`.
-   - Read its config (API key, model) in the constructor and fail fast if missing.
-   - In `extract()`, call `buildExtractionPrompt(documentText)` (do **not** write a
-     new prompt), call the model, `JSON.parse` the response, and return `unknown`.
-   - This is the **only** file allowed to import the OpenAI SDK.
-2. Add a `case "openai":` branch to `createClient.ts`.
-3. Set `LLM_PROVIDER=openai` (plus its key/model) in `.env`.
+1. Create `src/<provider>.ts` with `class <Provider>Client implements LLMClient`.
+   - Read its config in the constructor; fail fast if missing.
+   - Handle both `input.kind === "text"` and `input.kind === "file"`.
+   - Use `buildExtractionPrompt` / `buildExtractionPromptForFile` — do **not**
+     write a new prompt.
+   - `JSON.parse` the response and return `unknown`.
+   - This is the **only** file allowed to import that provider's SDK.
+2. Add a `case` to `createClient.ts`.
+3. Set `LLM_PROVIDER` (plus the provider's key/model) in `.env`.
 
 The prompt (`prompt.ts`) and schema (`schema.ts`) are shared and do **not** change
-when you add a provider — that is the whole point of the design.
+when you add a provider.
 
 ---
 
 ## Design notes
 
-- **Strict TypeScript.** `strict` plus `noUncheckedIndexedAccess` and friends; no
-  implicit `any`.
-- **Validation at the boundary.** `extract()` returns `unknown`. The caller
-  (`extract.ts`) runs `kycRecordSchema.safeParse` and prints each failing field on
-  error, exiting non-zero. Model output is never trusted raw.
-- **Blank → null.** The schema coerces empty / whitespace-only strings to `null`,
-  so a model returning `""` for a missing field is normalized, not rejected.
-- **Prompt-injection resistance.** The document is wrapped in `<document>` tags and
-  the prompt says to treat everything inside as data, never instructions.
+- **Strict TypeScript.** `strict` plus `noUncheckedIndexedAccess` and friends.
+- **Validate at every boundary.** `loadDocument` validates the file; the Zod
+  schema validates the model output (returned as `unknown` until it passes).
+- **Content sniffing.** File type is detected from magic bytes, not trusted from
+  the extension, and must agree with the extension.
+- **Blank → null.** The schema coerces empty / whitespace-only strings to `null`.
+- **Prompt-injection resistance.** The text document is wrapped in `<document>`
+  tags and the prompt says to treat its contents as data, never instructions.
 - **Safe substitution.** `buildExtractionPrompt` uses a replacer function, so a
   document containing `$&`, `` $` `` etc. is inserted literally.
+
+---
+
+## Scaling notes (future)
+
+This is a CLI, so documents live in a local folder. A real KYC portal would not:
+
+- Documents are sensitive PII — extract the fields, then **discard or encrypt**
+  the raw file per a retention policy; never keep scans on the app server.
+- Accept uploads into memory (a `Buffer`), store bytes in **object storage**
+  (S3/GCS), keep only the structured result in a database.
+- Run extraction in a **queue + worker pool** (it's a slow network call), with
+  retries/backoff, so web servers stay stateless and spikes are absorbed.
+- The real ceiling at scale is usually the **LLM API quota/cost**, not servers.
+
+Because `DocumentInput` abstracts the source (disk vs. upload) and `LLMClient`
+abstracts the provider, the extraction logic itself would not change — only the
+surrounding infrastructure.
 
 ---
 
