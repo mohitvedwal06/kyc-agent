@@ -27,7 +27,10 @@ export const kycRecordSchema = z.object({
   /** Date of birth as YYYY-MM-DD, or null. */
   dateOfBirth: z.preprocess(
     (value) => (typeof value === "string" && value.trim() === "" ? null : value),
-    z.iso.date().nullable(),
+    z.iso
+      .date()
+      .refine((d) => d <= new Date().toISOString().slice(0, 10), "Date cannot be in the future")
+      .nullable(),
   ),
   /** ID / document number, or null if absent. */
   idNumber: nullableField,

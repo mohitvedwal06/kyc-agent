@@ -46,8 +46,12 @@ export async function POST(req: Request): Promise<Response> {
       return NextResponse.json({ errors: result.errors }, { status: 422 });
     }
     return NextResponse.json({ record: result.record }, { status: 200 });
-  } catch {
-    // Deliberately generic: do not expose provider errors or any document data.
+  } catch (err) {
+    // Log the error kind for debugging, but NOT err.message — the invalid-JSON
+    // error can still include the document's contents.
+    const status = (err as { status?: unknown })?.status;
+    console.error("Extraction failed:", err instanceof Error ? err.name : "unknown", status ?? "");
+    // Response stays generic: do not expose provider errors or any document data.
     return NextResponse.json(
       { error: "Extraction failed. Please try again." },
       { status: 502 },

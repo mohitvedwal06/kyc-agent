@@ -56,7 +56,7 @@ export function validateConfirm(fields: {
 
   const dob = parseField("dateOfBirth", fields.dateOfBirth);
   if (dob.error) {
-    errors.dateOfBirth = "Enter the date as YYYY-MM-DD, or leave it blank.";
+    errors.dateOfBirth = "Enter a valid past date as YYYY-MM-DD, or leave it blank.";
   }
 
   if (Object.keys(errors).length > 0) {

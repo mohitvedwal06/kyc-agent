@@ -11,6 +11,14 @@ The LLM provider is **swappable**. Today the only provider is Google **Gemini**,
 but the code is structured so another provider (OpenAI, Anthropic, a local model)
 can be added without touching the extraction logic, the prompt, or the schema.
 
+It ships with **two front doors over one shared core**: a **CLI** (`npm run
+extract`) and a **Next.js web upload UI** (`npm run dev`). Both call the same
+`parseDocument → createClient → extractKyc` pipeline.
+
+> **Demo only — do not upload real identity documents.** This is a learning
+> project, not a production KYC system: no authentication, persistence, or
+> compliance controls.
+
 ---
 
 ## Quick start
@@ -37,14 +45,14 @@ GEMINI_API_KEY=your-api-key-here
 > `.env` is git-ignored and must never be committed. `.env.example` is the
 > tracked template (no secrets).
 
-### 3. Run an extraction
+### 3. Run an extraction (CLI)
 
 Pass the path to a document as the argument. Text, image, and PDF all work:
 
 ```bash
-npm run extract -- documents/doc1_passport.txt     # text
-npm run extract -- documents/doc6_aadhaar.jpeg      # image
-npm run extract -- documents/doc7_voterId.pdf       # PDF
+npm run extract -- documents/doc1_passport.txt      # text
+npm run extract -- documents/doc7_voter_id.pdf      # PDF
+npm run extract -- path/to/your-id.jpg              # image (supply your own fake image)
 ```
 
 Example output:
@@ -59,6 +67,20 @@ Example output:
 
 > Note how `dateOfBirth` comes back as `1992-03-14` even though the document reads
 > `14 MAR 1992` — dates are normalized to ISO `YYYY-MM-DD` (see below).
+
+### 4. Run the web UI
+
+```bash
+npm run dev      # http://localhost:3000
+```
+
+Drag-and-drop or pick a document, extract, then review/edit the fields and
+confirm. See [Web UI](#web-ui) below.
+
+> The dev/build scripts are pinned to **webpack** (`--webpack`). The shared core
+> in `src/` uses NodeNext `.js` import specifiers that resolve to `.ts` files;
+> Turbopack (Next's default) can't resolve those, but webpack can via the
+> `extensionAlias` in `next.config.mjs`. This keeps `src/` unchanged for the CLI.
 
 ---
 
@@ -184,25 +206,90 @@ and once by the schema (the model output).
 
 ---
 
+## Web UI
+
+The Next.js App Router UI is a thin layer over the same core — it adds an upload
+page and one API route, and changes nothing in `src/`.
+
+### Request flow
+
+```
+Browser (app/page.tsx)
+   │  pick/drop a file → client-side type & size pre-check → preview
+   │  POST multipart/form-data
+   ▼
+POST /api/extract  (app/api/extract/route.ts, Node runtime)
+   │  parseDocument(bytes, fileName)      → 400 on bad/oversized/mislabeled file
+   │  createClient() + extractKyc(input)  → 502 on any provider/parse failure
+   │                                       → 422 with field errors if invalid
+   │                                       → 200 { record } on success
+   ▼
+Browser renders: loading → ResultForm (success) | ErrorNotice + Retry (failure)
+```
+
+### API — `POST /api/extract`
+
+| Status | When | Body |
+|--------|------|------|
+| `200` | extracted + validated | `{ record }` |
+| `400` | missing / invalid / oversized / mislabeled file | `{ error }` |
+| `422` | model output failed schema validation | `{ errors: [{ field, message }] }` |
+| `502` | the LLM call failed (generic, no details leaked) | `{ error }` |
+
+**Privacy:** the route **never saves the file** and **never logs its contents or
+the extracted values**. The API key is read from `process.env` on the server only
+— there are no `NEXT_PUBLIC_*` variables.
+
+### Page
+
+- Drag-and-drop **or** file picker (keyboard-accessible); image/PDF preview.
+- Loading state; clear errors with a **Retry** button.
+- Editable result form; a field that came back `null` is highlighted
+  **"Not found, please enter manually."**
+- A **Confirm** button validates the edited values **in the browser only**,
+  reusing `kycRecordSchema` (name + ID number required; date of birth may be
+  blank). On success it shows a "Details confirmed" summary marking any field you
+  edited. **Nothing is sent to the server or stored** at this step.
+- Responsive and keyboard-operable; persistent "Demo only" notice.
+
+### Server-only boundary
+
+Client components import **only** `src/schema.ts` (Zod-only, safe to bundle).
+`createClient.ts`, `gemini.ts`, and `loadDocument.ts` are imported **only** by the
+API route — never by client code.
+
+---
+
 ## Project structure
 
 ```
 kyc-agent/
-├─ src/
-│  ├─ extract.ts        Entry point / CLI: load → extract → validate → print
-│  ├─ loadDocument.ts   Path → DocumentInput, with content sniffing & validation
+├─ src/                 Shared core (used by BOTH the CLI and the web UI)
+│  ├─ extract.ts        CLI entry point: load → extract → validate → print
+│  ├─ loadDocument.ts   parseDocument(bytes) + loadDocument(path): sniff & validate
+│  ├─ extractKyc.ts     extractKyc(input, client): extract + validate → record/errors
 │  ├─ createClient.ts   Factory: returns an LLMClient based on LLM_PROVIDER
 │  ├─ llm.ts            LLMClient interface + DocumentInput type (the contracts)
 │  ├─ gemini.ts         Gemini implementation of LLMClient (text + file)
 │  ├─ prompt.ts         The shared, provider-agnostic extraction prompts
 │  └─ schema.ts         The shared Zod schema + KycRecord type
+├─ app/                 Next.js App Router (web UI)
+│  ├─ layout.tsx  page.tsx  globals.css
+│  └─ api/extract/route.ts   POST /api/extract (Node runtime)
+├─ components/          UploadDropzone, ResultForm, ErrorNotice, confirmValidation
 ├─ documents/           Fake sample ID documents (test inputs)
 ├─ .env.example         Template for environment config (tracked)
 ├─ .env                 Your real config (git-ignored)
 ├─ CLAUDE.md            Project rules
-├─ tsconfig.json        Strict TypeScript config
+├─ tsconfig.json        TypeScript config for Next.js (web)
+├─ tsconfig.cli.json    TypeScript config for the CLI core (NodeNext, strict)
+├─ next.config.mjs      Next config (webpack .js → .ts resolution)
+├─ postcss.config.mjs   Tailwind v4
 └─ package.json
 ```
+
+Two `tsconfig`s coexist: `tsconfig.json` is Next's (JSX, `bundler` resolution);
+`tsconfig.cli.json` is the CLI's (NodeNext). `npm run typecheck` uses the CLI one.
 
 ### The files, by responsibility
 
@@ -230,8 +317,10 @@ numbers are fake — never real PAN, Aadhaar, or any real person's details.
 | `doc3_voter_id.txt` | Voter ID (text) | **No date of birth** → `dateOfBirth: null`. |
 | `doc4_pan_like_messy.txt` | PAN-style (text) | **Messy / OCR-noise** → tests value recovery. |
 | `doc5_bank_kyc.txt` | Bank KYC form (text) | Clean. DOB `30 September 1995`. |
-| `doc6_aadhaar.jpeg` | Aadhaar-style (image) | Tests the image/multimodal path. |
-| `doc7_voterId.pdf` | Voter ID (PDF) | Tests the PDF path. |
+| `doc7_voter_id.pdf` | Voter ID (PDF) | Tests the PDF path. |
+
+No sample **image** is committed to the repo — supply your own fake ID image
+(JPG/PNG/WebP) to exercise the image path.
 
 The **DOB** column shows each document's *input* format. Whatever the format,
 `dateOfBirth` is **returned** as ISO `YYYY-MM-DD` (e.g. `14 MAR 1992` →
@@ -279,7 +368,8 @@ when you add a provider.
 
 ## Scaling notes (future)
 
-This is a CLI, so documents live in a local folder. A real KYC portal would not:
+This is a demo: the CLI reads from a local folder and the web UI holds the upload
+only in memory for one request. A real KYC portal would also:
 
 - Documents are sensitive PII — extract the fields, then **discard or encrypt**
   the raw file per a retention policy; never keep scans on the app server.
@@ -299,8 +389,11 @@ surrounding infrastructure.
 
 | Script | What it does |
 |--------|--------------|
-| `npm run extract -- <path>` | Run an extraction on one document. |
-| `npm run typecheck` | Type-check the project (`tsc --noEmit`). |
+| `npm run extract -- <path>` | Run a CLI extraction on one document. |
+| `npm run typecheck` | Type-check the CLI core (`tsc --noEmit -p tsconfig.cli.json`). |
+| `npm run dev` | Start the Next.js dev server (webpack) at `http://localhost:3000`. |
+| `npm run build` | Production build of the web app (webpack). |
+| `npm run start` | Serve the production build. |
 
 ---
 

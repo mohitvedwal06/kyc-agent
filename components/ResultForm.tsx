@@ -96,7 +96,8 @@ export default function ResultForm({ record, onStartOver }: Props) {
           ))}
         </dl>
         <p className="text-xs text-slate-500 dark:text-slate-400">
-          Nothing was sent to a server or stored.
+          Your edits stay in this browser. The document was sent to Google Gemini
+          for extraction and is not saved by this app.
         </p>
         <div className="flex gap-3">
           <button

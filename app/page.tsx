@@ -140,7 +140,7 @@ export default function Home() {
           </p>
         )}
 
-        {file && phase !== "success" && (
+        {file && phase !== "success" && phase !== "error" && (
           <button
             type="button"
             onClick={handleExtract}
