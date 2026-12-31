@@ -8,5 +8,6 @@ out/
 next-env.d.ts
 *.tsbuildinfo
 
-# Local-only sample (not distributed): mock image with a real person's name
+# Local-only samples (not distributed)
 documents/doc6_aadhaar.jpeg
+documents/doc7_voter_id.pdf

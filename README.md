@@ -51,8 +51,8 @@ Pass the path to a document as the argument. Text, image, and PDF all work:
 
 ```bash
 npm run extract -- documents/doc1_passport.txt      # text
-npm run extract -- documents/doc7_voter_id.pdf      # PDF
 npm run extract -- path/to/your-id.jpg              # image (supply your own fake image)
+npm run extract -- path/to/your-id.pdf              # PDF   (supply your own fake PDF)
 ```
 
 Example output:
@@ -317,10 +317,9 @@ numbers are fake — never real PAN, Aadhaar, or any real person's details.
 | `doc3_voter_id.txt` | Voter ID (text) | **No date of birth** → `dateOfBirth: null`. |
 | `doc4_pan_like_messy.txt` | PAN-style (text) | **Messy / OCR-noise** → tests value recovery. |
 | `doc5_bank_kyc.txt` | Bank KYC form (text) | Clean. DOB `30 September 1995`. |
-| `doc7_voter_id.pdf` | Voter ID (PDF) | Tests the PDF path. |
 
-No sample **image** is committed to the repo — supply your own fake ID image
-(JPG/PNG/WebP) to exercise the image path.
+No sample **image or PDF** is committed to the repo — supply your own fake ID
+file (JPG/PNG/WebP or PDF) to exercise the image and PDF paths.
 
 The **DOB** column shows each document's *input* format. Whatever the format,
 `dateOfBirth` is **returned** as ISO `YYYY-MM-DD` (e.g. `14 MAR 1992` →
